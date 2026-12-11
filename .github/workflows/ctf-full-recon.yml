@@ -1,0 +1,25 @@
+# Simpan sebagai .github/workflows/ctf-full-recon.yml di repo kosongmu → tab Actions → Run workflow
+name: ctf-full-recon
+on: workflow_dispatch
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: DNS
+        run: getent hosts falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com || echo DNS-FAIL
+      - name: Full TCP scan 1-65535 (connect scan, host-timeout 25m)
+        run: |
+          nmap -Pn -sT -T4 --min-rate 600 -p- --host-timeout 25m \
+            falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com -oN full-scan.txt || true
+          grep -E "^[0-9]+/tcp" full-scan.txt | grep open || echo "TIDAK ADA PORT TERBUKA"
+      - name: HTTP/HTTPS banner (timeout panjang)
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          for u in "http://$H/" "https://$H/"; do
+            echo "--- $u"
+            curl -sv --max-time 20 "$u" -o body.txt 2>&1 | tail -25
+            echo "body:"; head -c 500 body.txt; echo
+          done
+      - name: SSH banner
+        run: timeout 15 bash -c 'exec 3<>/dev/tcp/falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com/22; head -c 200 <&3' || echo SSH-SILENT
