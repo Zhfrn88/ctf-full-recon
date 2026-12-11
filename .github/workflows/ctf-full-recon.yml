@@ -1,9 +1,14 @@
+<<<<<<< HEAD
 # Simpan sebagai .github/workflows/ctf-full-recon.yml di repo kosongmu → tab Actions → Run workflow
 name: ctf-full-recon
+=======
+name: ctf-full-recon-v2
+>>>>>>> c7ed2a4 (v2: install nmap + always-on banners)
 on: workflow_dispatch
 jobs:
   recon:
     runs-on: ubuntu-latest
+<<<<<<< HEAD
     timeout-minutes: 40
     steps:
       - name: DNS
@@ -23,3 +28,35 @@ jobs:
           done
       - name: SSH banner
         run: timeout 15 bash -c 'exec 3<>/dev/tcp/falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com/22; head -c 200 <&3' || echo SSH-SILENT
+=======
+    timeout-minutes: 45
+    steps:
+      - name: DNS
+        run: getent hosts falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com || echo DNS-FAIL
+      - name: Install nmap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
+      - name: Full TCP scan 1-65535
+        run: |
+          nmap -Pn -sT -T4 --min-rate 600 -p- --host-timeout 30m \
+            falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com -oN full-scan.txt || true
+          echo "=== PORT TERBUKA ==="
+          grep -E "^[0-9]+/tcp" full-scan.txt | grep open || echo "TIDAK ADA PORT TERBUKA"
+      - name: HTTP/HTTPS banner
+        if: always()
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          for u in "http://$H/" "https://$H/" "http://$H:8080/" "http://$H:12691/"; do
+            echo "--- $u"
+            curl -sv --max-time 25 "$u" -o body.txt 2>&1 | tail -20 || echo CURL-FAIL
+            echo "body:"; head -c 400 body.txt 2>/dev/null; echo
+          done
+      - name: SSH banner
+        if: always()
+        run: timeout 20 bash -c 'exec 3<>/dev/tcp/falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com/22; head -c 200 <&3' || echo SSH-SILENT
+      - name: Summary
+        if: always()
+        run: |
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          grep -E "^[0-9]+/tcp.*open" full-scan.txt 2>/dev/null || echo "no open ports" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+>>>>>>> c7ed2a4 (v2: install nmap + always-on banners)
