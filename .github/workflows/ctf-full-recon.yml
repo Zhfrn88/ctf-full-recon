@@ -3,27 +3,63 @@ on: workflow_dispatch
 jobs:
   recon:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - name: DNS
         run: getent hosts falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com || echo DNS-FAIL
-      - name: Install nmap
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
-      - name: Full TCP scan 1-65535
+      - name: PG auth-code + TLS chain probe
         run: |
-          nmap -Pn -sT -T4 --min-rate 600 -p- --host-timeout 30m \
-            falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com -oN full-scan.txt || true
-          echo "=== PORT TERBUKA ==="
-          grep -E "^[0-9]+/tcp" full-scan.txt | grep open || echo "TIDAK ADA PORT TERBUKA"
-      - name: HTTP/HTTPS banner
+          python3 - <<'PY'
+          import socket, struct, ssl, json, subprocess, os
+          H = "falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com"
+          for port in (12691, 12692):
+              rec = {"port": port}
+              try:
+                  raw = socket.create_connection((H, port), timeout=8)
+                  raw.sendall(struct.pack("!ii", 8, 80877103))
+                  ans = raw.recv(1)
+                  rec["ssl_request"] = ans.decode(errors="replace")
+                  sock = raw
+                  if ans == b"S":
+                      ctx = ssl.create_default_context()
+                      ctx.check_hostname = False
+                      ctx.verify_mode = ssl.CERT_NONE
+                      sock = ctx.wrap_socket(raw, server_hostname=H)
+                      der = sock.getpeercert(binary_form=True)
+                      open(f"/tmp/cert_{port}.der", "wb").write(der)
+                      rec["der_len"] = len(der)
+                  params = b"user\x00postgres\x00database\x00postgres\x00\x00"
+                  body = struct.pack("!i", 196608) + params
+                  sock.sendall(struct.pack("!i", len(body) + 4) + body)
+                  d = sock.recv(512)
+                  if d[:1] == b"R":
+                      code = struct.unpack("!i", d[5:9])[0]
+                      names = {0:"TRUST!!",3:"CleartextPW",5:"MD5",10:"SASL",14:"SCRAM256"}
+                      rec["auth_code"] = f"{code} ({names.get(code,'?')})"
+                  elif d[:1] == b"E":
+                      rec["fatal"] = d[5:].split(b"\x00")[0].decode(errors="replace")
+                  else:
+                      rec["head"] = d[:70].decode(errors="replace")
+                  sock.close()
+              except Exception as e:
+                  rec["error"] = f"{type(e).__name__}: {e}"
+              print(json.dumps(rec), flush=True)
+          PY
+      - name: Parse cert chain (subject/issuer)
+        if: always()
+        run: |
+          for f in /tmp/cert_*.der; do
+            [ -f "$f" ] || continue
+            echo "--- $f"
+            openssl x509 -inform der -in "$f" -noout -subject -issuer -dates 2>/dev/null || echo parse-fail
+          done
+      - name: HTTP/SSH quick
         if: always()
         run: |
           H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
-          for u in "http://$H/" "https://$H/" "http://$H:8080/" "http://$H:12691/"; do
-            echo "--- $u"
-            curl -sv --max-time 25 "$u" -o body.txt 2>&1 | tail -20 || echo CURL-FAIL
-            echo "body:"; head -c 400 body.txt 2>/dev/null; echo
+          for p in 80 443 8080; do
+            echo "--- port $p"
+            curl -sv --max-time 12 "http://$H:$p/" -o b.txt 2>&1 | grep -E "Connected|timed|refused|HTTP/" | head -4 || true
           done
-      - name: SSH banner
-        if: always()
-        run: timeout 20 bash -c 'exec 3<>/dev/tcp/falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com/22; head -c 200 <&3' || echo SSH-SILENT
+          echo "--- ssh"
+          timeout 12 bash -c "exec 3<>/dev/tcp/$H/22; head -c 200 <&3" || echo SSH-SILENT
