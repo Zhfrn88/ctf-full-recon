@@ -1,0 +1,24 @@
+name: ctf-oldhosts
+on: workflow_dispatch
+jobs:
+  oldhosts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: SSH banner + auth methods + port check
+        run: |
+          for ip in 132.145.163.127 132.145.191.135; do
+            echo "===== $ip ====="
+            echo "-- ssh banner:"
+            timeout 8 bash -c "exec 3<>/dev/tcp/$ip/22; head -c 200 <&3" 2>/dev/null || echo "  banner-gagal"
+            echo
+            echo "-- ssh auth methods:"
+            timeout 12 ssh -v -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=none -o ConnectTimeout=8 $ip 2>&1 | grep -iE "banner|Authentications that can continue|remote software version|no matching" | head -6
+            echo "-- port lain:"
+            for p in 8080 80 443 5432 12691 12692 8443 9090; do
+              timeout 4 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null && echo "  OPEN:$p" || echo "  closed:$p"
+            done
+            echo "-- HTTP8080:"
+            curl -s -m 8 -D- http://$ip:8080/ -o /tmp/b8 2>/dev/null | head -12
+            head -c 300 /tmp/b8 2>/dev/null; echo
+          done
