@@ -1,7 +1,5 @@
 name: ctf-watch
 on:
-  schedule:
-    - cron: '17,47 * * * *'
   workflow_dispatch:
 jobs:
   watch:
