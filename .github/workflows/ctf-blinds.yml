@@ -3,7 +3,7 @@ on: workflow_dispatch
 jobs:
   blinds:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - name: identitas + internetdb semua IP
         run: |
@@ -11,28 +11,28 @@ jobs:
             echo "== $ip =="
             curl -s --max-time 10 https://internetdb.shodan.io/$ip || echo no-db
             echo
-            getent hosts $ip || true
             dig +short -x $ip | head -3
           done
       - name: install nmap
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
-      - name: full TCP scan IP peer/historis (rate-limited)
+      - name: full TCP scan4 IP PARALEL (rate-limited)
         run: |
           for ip in 129.213.97.171 129.80.194.150 132.145.191.135 132.145.163.127; do
-            echo "=== scan $ip ==="
-            nmap -Pn -sT -T3 --max-rate 300 -p- --host-timeout 6m $ip -oN scan-$ip.txt || true
-            grep -E "^[0-9]+/tcp" scan-$ip.txt | grep open || echo "  (tidak ada port terbuka)"
+            ( nmap -Pn -sT -T3 --max-rate 300 -p- --host-timeout 8m $ip -oN scan-$ip.txt || true ) &
           done
-      - name: UDP top-ports utama + port peer
+          wait
+          for ip in 129.213.97.171 129.80.194.150 132.145.191.135 132.145.163.127; do
+            echo "=== hasil $ip ==="
+            grep -E "^[0-9]+/tcp" scan-$ip.txt 2>/dev/null | grep open || echo "  (tidak ada port terbuka)"
+          done
+      - name: UDP port utama target (sudo, -sU murni)
         run: |
-          nmap -Pn -sU -T3 --max-rate 200 --top-ports 40 -p 53,67,68,69,123,137,138,161,500,514,5353,5355,11211,27015,1900,4500,10000,20000,21911,9701 --host-timeout 8m 150.136.145.120 -oN udp-main.txt || true
+          sudo nmap -Pn -sU -T3 --max-rate 150 -p 53,67,68,69,123,137,138,161,500,514,5353,5355,11211,27015,1900,4500,10000,20000,21911,9701 --host-timeout 8m 150.136.145.120 -oN udp-main.txt || true
           grep -E "^[0-9]+/udp" udp-main.txt | grep open || echo "  (UDP: tidak ada open)"
-      - name: banner terbuka (bila ada) + TLS utama
+      - name: banner/TLS port terbuka
         run: |
-          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
-          for ip in 129.213.97.171; do
-            for p in 22 80 443 8080 8443 5432 12691; do
-              timeout 5 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null && echo "OPEN:$ip:$p" || echo "closed:$ip:$p"
-            done
+          ip=129.213.97.171
+          for p in 22 80 443 8080 8443 5432 12691; do
+            timeout 5 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null && echo "OPEN:$ip:$p" || echo "closed:$ip:$p"
           done
-          echo | timeout 10 openssl s_client -connect 129.213.97.171:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>/dev/null || echo "129.213:443 tanpa TLS"
+          echo | timeout 10 openssl s_client -connect $ip:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>/dev/null || echo "443 tanpa TLS"
