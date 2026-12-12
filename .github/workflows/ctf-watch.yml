@@ -22,6 +22,20 @@ jobs:
             code=$(curl -s -o /tmp/b -w '%{http_code}' --max-time 8 "$u" || echo ERR)
             echo "$u -> $code $(head -c 200 /tmp/b 2>/dev/null | tr '\n' ' ')"
           done
+      - name: cert serial + door state
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          echo | timeout 12 openssl s_client -connect $H:12691 -servername $H 2>/dev/null | openssl x509 -noout -serial -dates -issuer 2>/dev/null || echo CERT-FAIL
+          python3 - <<'PY'
+          import socket,struct
+          for port in (12691,12692):
+              try:
+                  s=socket.create_connection(("150.136.145.120",port),6); s.settimeout(6)
+                  # SSLRequest
+                  s.sendall(struct.pack("!ii",8,808771026))
+                  d=s.recv(16); print(port,"resp",d[:1].hex() if d else "empty"); s.close()
+              except Exception as e: print(port,"err",type(e).__name__)
+          PY
       - name: verdict
         run: |
           H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
