@@ -1,0 +1,49 @@
+name: ctf-pubip
+on: workflow_dispatch
+jobs:
+  pubip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: identitas
+        run: |
+          for ip in 193.122.235.156 129.213.46.149; do
+            echo "== $ip =="
+            curl -s --max-time 10 https://internetdb.shodan.io/$ip; echo
+            dig +short -x $ip | head -2
+          done
+          echo "== DNS n-falcon-7 =="
+          getent hosts n-falcon-bug-bounty-flag-pgsql-7.e.aivencloud.com || echo NX
+          getent hosts n-falcon-bug-bounty-flag-pgsql-9.e.aivencloud.com || echo NX
+      - name: install nmap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
+      - name: full scan2 IP PARALEL
+        run: |
+          for ip in 193.122.235.156 129.213.46.149; do
+            ( nmap -Pn -sT -T3 --max-rate 300 -p- --host-timeout 8m $ip -oN pub-$ip.txt || true ) &
+          done
+          wait
+          for ip in 193.122.235.156 129.213.46.149; do
+            echo "=== hasil $ip ==="
+            grep -E "^[0-9]+/tcp" pub-$ip.txt 2>/dev/null | grep open || echo "  (tidak ada)"
+          done
+      - name: banner + HTTP + TLS
+        run: |
+          for ip in 193.122.235.156 129.213.46.149; do
+            echo "===== $ip ====="
+            for p in 22 80 443 8000 8080 6432 12690 12691 12692 14857; do
+              timeout 4 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null && echo "  OPEN:$p" || echo "  closed:$p"
+            done
+            echo "  -- HTTP80/8080/8000:"
+            for p in 80 8080 8000; do
+              curl -s -m 6 -D- http://$ip:$p/ -o /tmp/b 2>/dev/null | head -6 || true
+              head -c 250 /tmp/b 2>/dev/null; echo
+            done
+            echo "  -- TLS:"
+            for p in 443 12691; do
+              echo | timeout 8 openssl s_client -connect $ip:$p 2>/dev/null | openssl x509 -noout -subject -issuer -dates 2>/dev/null || echo "    $p: tanpa TLS"
+            done
+            echo "  -- SSH banner:"
+            timeout 6 bash -c "exec 3<>/dev/tcp/$ip/22; head -c 120 <&3" 2>/dev/null || echo "    n/a"
+            echo
+          done
