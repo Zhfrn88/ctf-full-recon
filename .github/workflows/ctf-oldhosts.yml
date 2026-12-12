@@ -19,6 +19,6 @@ jobs:
               timeout 4 bash -c "exec 3<>/dev/tcp/$ip/$p" 2>/dev/null && echo "  OPEN:$p" || echo "  closed:$p"
             done
             echo "-- HTTP8080:"
-            curl -s -m 8 -D- http://$ip:8080/ -o /tmp/b8 2>/dev/null | head -12
-            head -c 300 /tmp/b8 2>/dev/null; echo
+            curl -s -m 8 -D- http://$ip:8080/ -o /tmp/b8 2>/dev/null | head -12 || echo "  http8080-gagal/timeout"
+            head -c 300 /tmp/b8 2>/dev/null || true; echo
           done
