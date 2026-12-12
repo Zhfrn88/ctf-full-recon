@@ -1,0 +1,31 @@
+name: ctf-watch
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: resolve + probe entry ports
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          getent hosts $H || echo DNS-FAIL
+          for p in 80 443 8080 8000 3000 5000; do
+            timeout 6 bash -c "exec 3<>/dev/tcp/$H/$p" 2>/dev/null && echo "OPEN:$p" || echo "closed:$p"
+          done
+      - name: HTTP banner bila terbuka
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          for u in "http://$H:8080/" "http://$H/" "https://$H/"; do
+            code=$(curl -s -o /tmp/b -w '%{http_code}' --max-time 8 "$u" || echo ERR)
+            echo "$u -> $code $(head -c 200 /tmp/b 2>/dev/null | tr '\n' ' ')"
+          done
+      - name: verdict
+        run: |
+          H=falcon-bug-bounty-flag-pgsql-dev-sandbox.e.aivencloud.com
+          if timeout 6 bash -c "exec 3<>/dev/tcp/$H/8080" 2>/dev/null || timeout 6 bash -c "exec 3<>/dev/tcp/$H/80" 2>/dev/null; then
+            echo "APP_HIDUP_LAGI — entry SSI terbuka"; exit 1
+          fi
+          echo "app masih mati"
